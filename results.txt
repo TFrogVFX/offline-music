@@ -1,0 +1,27 @@
+ok      asks for access, then lists the songs without the very short one
+ok      sorts by title
+ok      plays a song when it's tapped (4610 ms after 4 s)
+ok      the strip pulls up to the player, the waveform is read (151 s read in 2650 ms, 96 s read in 1450 ms)
+ok      pause, next and previous from outside the app
+ok      swiping the cover changes the song and it stays paused
+ok      the heart makes a favorite
+ok      a tap on the waveform goes to that place (75.0 % instead of 75 %)
+ok      the next song starts on its own
+ok      shuffle mixes the queue and goes back to the old order (Glass Elevator to the Ninth Floor, Kite, 夜の線路)
+ok      the queue shows, sorts and removes songs
+ok      sleep timer: stops after this song
+ok      sleep timer: minutes
+ok      back closes the player, playlists can be made
+ok      a playlist can be sorted by hand
+ok      albums and artists
+ok      search
+ok      shuffle everything
+ok      song menu
+ok      plays on with the screen off (11868 ms in 12 s)
+ok      remembers the queue and the place after the app was closed for good
+ok      shared files are copied into the library, but only once
+ok      a song can be deleted
+ok      settings
+ok      on its side
+ok      large letters
+ok      never crashed
