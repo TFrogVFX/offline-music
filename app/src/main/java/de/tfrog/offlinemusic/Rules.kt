@@ -9,7 +9,10 @@ object Rules {
     private val DASH = Regex("""^(.{1,80}?)\s+[-–—]\s+(.+)$""")
     private val MARKS = Regex("\\p{Mn}+")
     private val PLAIN_FOLDERS = setOf("music", "musik", "download", "downloads", "offline music")
-    private val QUIET = Regex("whatsapp|telegram|signal|ringtone|notification|alarm|recording|voice|call|audiobook|podcast", RegexOption.IGNORE_CASE)
+    private val QUIET = setOf(
+        "android", "miui", "signal", "ringtones", "notifications", "alarms", "recordings", "voice recorder", "sound recorder", "voicerecorder", "call", "callrecordings",
+        "call recordings", "audiobooks", "podcasts",
+    )
 
     fun known(s: String?): String = s?.trim().orEmpty().let { if (it.lowercase(Locale.ROOT) in UNKNOWN) "" else it }
 
@@ -38,8 +41,11 @@ object Rules {
         return last.lowercase(Locale.ROOT) !in PLAIN_FOLDERS && anyTrackNumber
     }
 
-    /** Folders that are hidden until the user turns them on: voice messages, ringtones and the like. */
-    fun quiet(folder: String): Boolean = folder.startsWith("Android/") || QUIET.containsMatchIn(folder)
+    /** Folders that are hidden until the user turns them on: voice messages, ringtones and the like. Never anything inside Music or Download. */
+    fun quiet(folder: String): Boolean {
+        val top = folder.substringAfter(':').substringBefore('/').lowercase(Locale.ROOT)
+        return top in QUIET || top.startsWith("whatsapp") || top.startsWith("telegram")
+    }
 
     /** For comparing: small letters, no accents. */
     fun fold(s: String): String = MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT)

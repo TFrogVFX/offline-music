@@ -4,6 +4,8 @@ A music player for Android that plays the files on your phone. No account, no ad
 
 **[Download the app](https://github.com/TFrogVFX/offline-music/releases/latest/download/Offline-Music.apk)** (Android 10 or newer). Open the file on your phone and allow the installation.
 
+![Song list, player, playlist and the player in light](docs/screens.png)
+
 ## What it does
 
 - Finds the music on your phone on its own: MP3, M4A, FLAC, OGG, WAV
@@ -32,7 +34,7 @@ Kotlin, Jetpack Compose and Media3. GitHub builds the app on every push and uses
 ./gradlew assembleRelease
 ```
 
-A new version: raise `versionCode` and `versionName` in `app/build.gradle.kts`, change `docs/release-notes.md`, then push a tag like `v1.1.0`. The release with the APK is made on its own.
+A new version: raise `versionCode` and `versionName` in `app/build.gradle.kts`, change `docs/release-notes.md` and push. When the phone test is green, push a tag like `v1.1.0`. The release with the APK is made on its own.
 
 ### Signing
 

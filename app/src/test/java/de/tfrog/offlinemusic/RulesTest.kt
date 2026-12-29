@@ -36,7 +36,11 @@ class RulesTest {
         assertTrue(Rules.quiet("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio"))
         assertTrue(Rules.quiet("Recordings"))
         assertFalse(Rules.quiet("Music/Offline Music"))
+        assertTrue(Rules.quiet("WhatsApp/Media/WhatsApp Audio"))
+        assertTrue(Rules.quiet("1234-ABCD:Podcasts/Weekly"))
         assertFalse(Rules.quiet("Download"))
+        assertFalse("bands may be called like that", Rules.quiet("Music/Signal"))
+        assertFalse(Rules.quiet("1234-ABCD:Music/Alarms"))
     }
 
     @Test fun sorting() {
