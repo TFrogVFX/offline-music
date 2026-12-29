@@ -208,11 +208,15 @@ def _():
 @step("the strip pulls up to the player, the waveform is read")
 def _():
     swipe(W * .4, H - 60 * dp, W * .4, H * .25, 220)
-    time.sleep(4)
+    time.sleep(3)
     shot("05-player")
-    waves = re.findall(r"Waves\s*:? .*?(\d+ s read in \d+ ms)", adb("logcat", "-d", "-s", "Waves:I"))
-    must(waves, "no waveform in the log: " + adb("logcat", "-d", "-s", "Waves:V")[-600:])
-    return waves[-1]
+    for _ in range(20):
+        waves = re.findall(r"(\d+ s read in \d+ ms)", adb("logcat", "-d", "-s", "Waves"))
+        if waves:
+            break
+        time.sleep(1)
+    must(waves, "no waveform in the log")
+    return ", ".join(waves)
 
 
 @step("pause, next and previous from outside the app")
@@ -399,8 +403,8 @@ def _():
     seen = texts()
     must("Harbor Lights, Long After Closing Time" in seen and "Haru Tsukumo" in seen and "Slow Harbor" in seen, f"found {seen}")
     must("Echo" not in seen, "Echo doesn't match")
-    back()
-    back()
+    while there("Clear"):
+        back()
 
 
 @step("song menu")
@@ -512,9 +516,13 @@ def _():
     time.sleep(3)
     shot("31-landscape-player")
     find("Next: *")
-    back()
+    tap("Close the player")
     time.sleep(1)
     shot("32-landscape-songs")
+    swipe(H * .4, W - 56 * dp, H * .4, W * .2, 250)
+    time.sleep(1)
+    find("Next: *")
+    tap("Close the player")
     sh("settings put system user_rotation 0")
     time.sleep(2)
 
@@ -536,8 +544,8 @@ def _():
     log = adb("logcat", "-d", "-v", "brief")
     bad = re.findall(r".*(?:FATAL EXCEPTION|ANR in de\.tfrog).*", log)
     with open(f"{OUT}/log.txt", "w") as f:
-        f.write("\n".join(x for x in log.splitlines() if re.search(r"AndroidRuntime|Waves|PlaybackService|tfrog|Library|Store", x))[-60000:])
-    must(not bad, "\n".join(re.findall(r"E/AndroidRuntime.*", log)[:25]))
+        f.write("\n".join(x for x in log.splitlines() if re.match(r"(E/AndroidRuntime|./(Waves|PlaybackService|Library|Store|ExoPlayer\w*|MediaSession\w*)\s*\()", x))[-60000:])
+    must(not bad, "\n".join(bad + re.findall(r"E/AndroidRuntime.*", log)[:25]))
 
 
 failed = [r for r in results if r.startswith("FAILED")]

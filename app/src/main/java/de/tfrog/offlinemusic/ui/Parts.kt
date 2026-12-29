@@ -54,6 +54,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -143,7 +144,7 @@ private fun Picture(b: Bitmap) = Image(remember(b) { b.asImageBitmap() }, null, 
 @Composable
 private fun NoCover(name: String) {
     val hue = remember(name) { Tint.hue(name) }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         val s = size.width
         drawRect(Color.hsl(hue, .24f, .33f))
         for ((r, light) in listOf(.86f to .40f, .60f to .46f, .34f to .54f)) {

@@ -7,8 +7,11 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,41 +28,55 @@ class Waves(private val ctx: Context) {
     private val one = Mutex()
 
     /** [BARS] values from 0 to 1, or null if the file can't be read or is very long (mixes, audio books). */
-    suspend fun of(id: Long, size: Long, duration: Long): FloatArray? {
-        if (duration > LONGEST) return null
-        val file = File(dir, "$id-$size")
-        return withContext(Dispatchers.Default) {
-            runCatching { if (file.exists()) file.readBytes() else null }.getOrNull()?.takeIf { it.size == BARS }?.let { return@withContext values(it) }
-            one.withLock {
-                val t = System.nanoTime()
-                val bars = try {
-                    measure(uriOf(id)) { isActive }
-                } catch (e: Exception) {
-                    Log.w("Waves", "can't read $id", e)
-                    null
-                }
-                ensureActive()
-                if (bars != null) {
-                    Log.i("Waves", "$id: ${duration / 1000} s read in ${(System.nanoTime() - t) / 1_000_000} ms")
-                    runCatching { file.writeBytes(ByteArray(BARS) { (bars[it] * 255).toInt().toByte() }) }
-                }
-                bars
-            }
+    suspend fun of(id: Long, duration: Long): FloatArray? {
+        if (duration !in 1..LONGEST) return null
+        val file = File(dir, "$id-$duration")
+        return withContext(Dispatchers.IO) {
+            kept(file) ?: one.withLock { kept(file) ?: read(id, duration, file) }
         }
+    }
+
+    private fun kept(file: File): FloatArray? = runCatching { if (file.exists()) file.readBytes() else null }.getOrNull()?.takeIf { it.size == BARS }?.let(::values)
+
+    private suspend fun read(id: Long, duration: Long, file: File): FloatArray? {
+        val t = System.nanoTime()
+        val sum = DoubleArray(BARS)
+        val count = LongArray(BARS)
+        try {
+            coroutineScope {
+                List(PARTS) { part -> async { measure(uriOf(id), part) { isActive } } }.awaitAll()
+            }.forEach { (s, n) ->
+                for (i in 0 until BARS) {
+                    sum[i] += s[i]
+                    count[i] += n[i]
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Waves", "can't read $id", e)
+            return null
+        }
+        val bars = bars(sum, count)
+        Log.i("Waves", "$id: ${duration / 1000} s read in ${(System.nanoTime() - t) / 1_000_000} ms")
+        runCatching { file.writeBytes(ByteArray(BARS) { (bars[it] * 255).toInt().toByte() }) }
+        return bars
     }
 
     private fun values(b: ByteArray) = FloatArray(b.size) { (b[it].toInt() and 0xff) / 255f }
 
-    private fun measure(uri: Uri, alive: () -> Boolean): FloatArray? {
+    /** One of [PARTS] equally long pieces of the song: the sum of the squares and how many there were, for each bar. */
+    private fun measure(uri: Uri, part: Int, alive: () -> Boolean): Pair<DoubleArray, LongArray> {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {
             ex.setDataSource(ctx, uri, null)
-            val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: return null
+            val track = (0 until ex.trackCount).first { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
             ex.selectTrack(track)
             val format = ex.getTrackFormat(track)
-            val total = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0
-            if (total <= 0) return null
+            val total = format.getLong(MediaFormat.KEY_DURATION)
+            val end = if (part == PARTS - 1) Long.MAX_VALUE else total * (part + 1) / PARTS
+            if (part > 0) ex.seekTo(total * part / PARTS, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
             codec.configure(format, null, null, 0)
             codec.start()
@@ -72,7 +89,7 @@ class Waves(private val ctx: Context) {
                 while (!fed) {
                     val i = codec.dequeueInputBuffer(0)
                     if (i < 0) break
-                    val n = ex.readSampleData(codec.getInputBuffer(i)!!, 0)
+                    val n = if (ex.sampleTime >= end) -1 else ex.readSampleData(codec.getInputBuffer(i)!!, 0)
                     if (n < 0) {
                         codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         fed = true
@@ -94,10 +111,10 @@ class Waves(private val ctx: Context) {
                         count[bar] += add(b.order(ByteOrder.nativeOrder()), float) { sum[bar] += it }
                     }
                     codec.releaseOutputBuffer(o, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return bars(sum, count)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return sum to count
                 }
             }
-            return null
+            throw CancellationException()
         } finally {
             runCatching { codec?.stop() }
             codec?.release()
@@ -130,6 +147,7 @@ class Waves(private val ctx: Context) {
 
     companion object {
         const val BARS = 180
+        private const val PARTS = 4
         private const val LONGEST = 20 * 60_000L
 
         /** Loudness per bar, stretched so that quiet and loud parts can be told apart. */

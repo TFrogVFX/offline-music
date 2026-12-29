@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -45,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -112,16 +115,22 @@ fun PlayerSheet(m: Model, shelf: Shelf, now: Now) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val range = (constraints.maxHeight - WindowInsets.navigationBars.getBottom(density) - with(density) { MiniHeight.toPx() }).coerceAtLeast(1f)
-        val pull = rememberDraggableState { d -> scope.launch { open.snapTo((open.value - d / range).coerceIn(0f, 1f)) } }
+        var finger by remember { mutableFloatStateOf(0f) }
+        val pull = rememberDraggableState { d ->
+            finger = (finger - d / range).coerceIn(0f, 1f)
+            val to = finger
+            scope.launch { open.snapTo(to) }
+        }
         val full by remember { derivedStateOf { open.value > 0f } }
         val mini by remember { derivedStateOf { open.value < .25f } }
         Box(
             Modifier.fillMaxSize()
                 .offset { IntOffset(0, ((1 - open.value) * range).roundToInt()) }
                 .drawBehind { drawRect(field) }
-                .draggable(pull, Orientation.Vertical, onDragStopped = { speed ->
-                    val up = if (abs(speed) > 800f) speed < 0 else open.value > .5f
-                    if (m.player == up) open.animateTo(if (up) 1f else 0f, settle) else m.player = up
+                .draggable(pull, Orientation.Vertical, onDragStarted = { finger = open.value }, onDragStopped = { speed ->
+                    // a short pull in one direction is enough
+                    val up = if (abs(speed) > 600f) speed < 0 else if (m.player) finger > .85f else finger > .15f
+                    if (m.player == up) scope.launch { open.animateTo(if (up) 1f else 0f, settle) } else m.player = up
                 }),
         ) {
             if (full) Full(m, shelf, now, Modifier.graphicsLayer { alpha = ((open.value - .15f) / .55f).coerceIn(0f, 1f) })
@@ -144,7 +153,7 @@ private fun Mini(m: Model, now: Now, modifier: Modifier) {
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(e.id, e.title, Modifier.size(MiniHeight))
+        Cover(e.id, e.title, Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).size(MiniHeight))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(e.title, color = ink, style = T.song, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (e.artist.isNotEmpty()) Text(e.artist, color = ink.copy(alpha = .85f), style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -231,7 +240,7 @@ private fun About(m: Model, shelf: Shelf, now: Now, e: Entry, song: Song?, ink: 
     val position = rememberPosition(m.remote, now)
     val wave by produceState<FloatArray?>(null, e.id) {
         value = null
-        value = app.waves.of(e.id, song?.size ?: 0, e.duration)
+        value = app.waves.of(e.id, e.duration)
     }
     FitTitle(e.title, ink)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

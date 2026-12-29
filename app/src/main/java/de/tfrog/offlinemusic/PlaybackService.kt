@@ -51,12 +51,14 @@ class PlaybackService : MediaSessionService() {
 
     /** The order of the queue before it was shuffled. */
     private var plain = emptyList<String>()
+    private var mixed = false
     private var loved = false
     private var heard = 0L
     private var counted = false
     private var failed = 0
     private var ticker: Job? = null
     private var saver: Job? = null
+    private var reader: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -103,8 +105,15 @@ class PlaybackService : MediaSessionService() {
 
     private val events = object : Player.Listener {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            if (shuffleModeEnabled) shuffle() else unshuffle()
-            savePlace()
+            // The queue must not change while the player is still telling everybody about the button.
+            scope.launch {
+                when (exo.shuffleModeEnabled) {
+                    mixed -> Unit
+                    true -> shuffle()
+                    false -> unshuffle()
+                }
+                savePlace()
+            }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) = savePlace()
@@ -114,6 +123,7 @@ class PlaybackService : MediaSessionService() {
             counted = false
             updateHeart()
             savePlace()
+            if (exo.playWhenReady) readWaves()
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -121,7 +131,12 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) failed = 0 else savePlace()
+            if (isPlaying) {
+                failed = 0
+                readWaves()
+            } else {
+                savePlace()
+            }
             ticker?.cancel()
             ticker = if (isPlaying) scope.launch { tick() } else null
         }
@@ -137,11 +152,24 @@ class PlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "can't play ${exo.currentMediaItem?.mediaId}", error)
             app.messages.tryEmit("Can't play ${exo.currentMediaItem?.mediaMetadata?.title ?: "this file"}")
-            if (exo.playWhenReady && ++failed < 5 && exo.hasNextMediaItem()) {
-                exo.seekToNextMediaItem()
-                exo.prepare()
-            } else {
-                exo.pause()
+            scope.launch {
+                if (exo.playWhenReady && ++failed < 5 && exo.hasNextMediaItem()) {
+                    exo.seekToNextMediaItem()
+                    exo.prepare()
+                } else {
+                    exo.pause()
+                }
+            }
+        }
+    }
+
+    /** Reads the waveform of this song and the next one ahead, so the player can show them right away. */
+    private fun readWaves() {
+        reader?.cancel()
+        reader = scope.launch {
+            delay(300)
+            for (i in listOf(exo.currentMediaItemIndex, exo.nextMediaItemIndex)) {
+                if (i in 0 until exo.mediaItemCount) exo.getMediaItemAt(i).let { app.waves.of(Items.id(it), Items.ref(it).duration) }
             }
         }
     }
@@ -179,6 +207,7 @@ class PlaybackService : MediaSessionService() {
     private fun items(): List<MediaItem> = List(exo.mediaItemCount) { exo.getMediaItemAt(it) }
 
     private fun shuffle() {
+        mixed = true
         val all = items()
         if (all.isEmpty()) return
         plain = all.map { it.mediaId }
@@ -187,6 +216,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun unshuffle() {
+        mixed = false
         val all = items()
         if (all.isEmpty()) return
         val rank = plain.withIndex().associate { it.value to it.index }
@@ -218,11 +248,12 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             if (mediaItems.any { it.localConfiguration == null }) return Futures.immediateFailedFuture(UnsupportedOperationException())
             plain = mediaItems.map { it.mediaId }
-            if (!exo.shuffleModeEnabled || startIndex !in mediaItems.indices) {
+            mixed = exo.shuffleModeEnabled
+            if (!mixed || startIndex !in mediaItems.indices) {
                 return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs))
             }
-            val mixed = listOf(mediaItems[startIndex]) + mediaItems.filterIndexed { i, _ -> i != startIndex }.shuffled()
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(mixed, 0, startPositionMs))
+            val order = listOf(mediaItems[startIndex]) + mediaItems.filterIndexed { i, _ -> i != startIndex }.shuffled()
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(order, 0, startPositionMs))
         }
 
         /** Play on headphones or in the notification after the app was closed: the last queue is already back, see restore. */
@@ -304,7 +335,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun restore() {
         exo.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
-        exo.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
+        mixed = prefs.getBoolean("shuffle", false)
+        exo.shuffleModeEnabled = mixed
         if (!file.exists()) return
         runCatching {
             val songs = JSONObject(file.readText()).getJSONArray("songs")
