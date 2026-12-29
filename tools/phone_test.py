@@ -163,12 +163,19 @@ W, H = int(size.group(1)), int(size.group(2))
 dp = int(re.search(r"(\d+)", sh("wm density")).group(1)) / 160
 print(f"screen {W}x{H}, {dp} px per dp")
 
-sh("mkdir -p /sdcard/Music/Test /sdcard/Ringtones")
-print(adb("push", music + "/.", "/sdcard/Music/Test/", timeout=300).strip()[-200:])
-adb("push", extra, "/sdcard/Ringtones/")
-sh("content call --uri content://media --method scan_volume --arg external_primary", timeout=200)
-time.sleep(4)
-print(sh("content query --uri content://media/external/audio/media --projection _id:title:artist:album:duration:is_music")[:3000])
+# The storage of a freshly started phone isn't always ready, so this is repeated until all files are known to Android.
+for attempt in range(12):
+    sh("mkdir -p /sdcard/Music/Test /sdcard/Ringtones")
+    print(adb("push", music + "/.", "/sdcard/Music/Test/", timeout=300).strip()[-200:])
+    adb("push", extra, "/sdcard/Ringtones/")
+    sh("content call --uri content://media --method scan_volume --arg external_primary", timeout=200)
+    time.sleep(4)
+    known = sh("content query --uri content://media/external/audio/media --projection _id:title:artist:album:duration:is_music")
+    if known.count("Row:") >= 15 and "Postcard" in known:
+        break
+    print(f"only {known.count('Row:')} files known: {known[:300]}")
+    time.sleep(8)
+print(known[:3000])
 print(adb("install", "-r", apk, timeout=300).strip())
 adb("logcat", "-c")
 
@@ -556,6 +563,8 @@ def _():
 
 @step("large letters")
 def _():
+    sh("settings put system user_rotation 0")
+    time.sleep(3)
     sh("settings put system font_scale 1.3")
     time.sleep(3)
     shot("33-large-songs")
