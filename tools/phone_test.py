@@ -142,6 +142,12 @@ def step(name):
     return run
 
 
+def tidy():
+    """Clock, battery and network as in a brochure."""
+    for c in ("enter", "clock -e hhmm 0941", "notifications -e visible false", "battery -e level 100 -e plugged false", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide"):
+        sh(f"am broadcast -a com.android.systemui.demo -e command {c}")
+
+
 # ---- the test
 
 apk, music = sys.argv[1], sys.argv[2]
@@ -152,8 +158,6 @@ subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(music, "Kite.m
 sh("settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; cmd uimode night yes; settings put system screen_off_timeout 600000")
 sh("cmd overlay enable com.android.internal.systemui.navbar.gestural")
 sh("settings put global sysui_demo_allowed 1")
-for c in ("enter", "clock -e hhmm 0941", "notifications -e visible false", "battery -e level 100 -e plugged false", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide"):
-    sh(f"am broadcast -a com.android.systemui.demo -e command {c}")
 size = re.search(r"(\d+)x(\d+)", sh("wm size"))
 W, H = int(size.group(1)), int(size.group(2))
 dp = int(re.search(r"(\d+)", sh("wm density")).group(1)) / 160
@@ -174,6 +178,7 @@ def _():
     sh(f"am start -W -n {PKG}/.MainActivity")
     find("Allow access", 30)
     shot("01-welcome")
+    tidy()
     tap("Allow access")
     tap("Allow")
     find("Shuffle 13 songs", 30)
@@ -407,6 +412,28 @@ def _():
         back()
 
 
+@step("shuffle everything")
+def _():
+    tap("Songs")
+    tap("Shuffle 13 songs")
+    time.sleep(2)
+    state, _, song, queue = session()
+    must(state == 3 and queue == 13, f"state {state}, {queue} songs")
+    media("next")
+    media("next")
+    must(session()[2] != song, "still the same song")
+    media("pause")
+    tap("More about Echo")
+    tap("Play next")
+    must(session()[3] == 14, f"{session()[3]} songs in the queue")
+    tap("Playlists")
+    tap("Night drive")
+    tap("Play")
+    wait_song("Kite")
+    media("pause")
+    back()
+
+
 @step("song menu")
 def _():
     tap("Songs")
@@ -434,6 +461,7 @@ def _():
     shot("21-lockscreen")
     sh("wm dismiss-keyguard")
     time.sleep(1)
+    tidy()
     sh("cmd statusbar expand-notifications")
     time.sleep(2)
     shot("22-notification")
@@ -514,6 +542,7 @@ def _():
 def _():
     sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     time.sleep(3)
+    tidy()
     shot("31-landscape-player")
     find("Next: *")
     tap("Close the player")
@@ -523,8 +552,6 @@ def _():
     time.sleep(1)
     find("Next: *")
     tap("Close the player")
-    sh("settings put system user_rotation 0")
-    time.sleep(2)
 
 
 @step("large letters")

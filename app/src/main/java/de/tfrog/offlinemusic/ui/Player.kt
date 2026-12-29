@@ -170,33 +170,44 @@ private fun Full(m: Model, shelf: Shelf, now: Now, modifier: Modifier) {
     val ink = C.onField
     val song = shelf.byId[e.id]
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
-        val wide = maxWidth > maxHeight
-        Column(Modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) {
+            // on its side: the cover on the left, everything else on the right, as flat as possible
+            Row(Modifier.fillMaxSize().padding(end = 22.dp, bottom = 6.dp)) {
+                Tap(R.drawable.i_down, "Close the player", size = 30.dp, tint = ink) { m.player = false }
+                Stage(m, now, ink, Modifier.weight(.8f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Center) {
+                    About(m, shelf, now, e, song, ink, flat = true)
+                    Controls(m, now, ink, flat = true)
+                }
+            }
+        } else Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tap(R.drawable.i_down, "Close the player", size = 30.dp, tint = ink) { m.player = false }
-                val stop by sleepText(m)
-                Text(
-                    stop?.let { "Stops $it" }.orEmpty(),
-                    Modifier.weight(1f).then(if (stop != null) Modifier.clickable { m.sheet = Sheet.SleepTimer } else Modifier).padding(vertical = 12.dp),
-                    ink, style = T.small, textAlign = TextAlign.Center, maxLines = 1,
-                )
-                if (song != null) Tap(R.drawable.i_more, "More about this song", tint = ink) { m.sheet = Sheet.OfSong(song) } else Spacer(Modifier.size(48.dp))
+                StopsIn(m, ink, Modifier.weight(1f))
+                More(m, song, ink)
             }
-            if (wide) Row(Modifier.weight(1f).padding(start = 22.dp, end = 22.dp, bottom = 10.dp), Arrangement.spacedBy(28.dp)) {
-                Stage(m, now, ink, Modifier.weight(.8f).fillMaxHeight())
-                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Bottom) {
-                    About(m, shelf, now, e, song, ink)
-                    Controls(m, now, ink)
-                }
-            } else {
-                Stage(m, now, ink, Modifier.weight(1f).fillMaxWidth())
-                Column(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 12.dp)) {
-                    AnimatedVisibility(!m.queue) { Column { About(m, shelf, now, e, song, ink) } }
-                    Controls(m, now, ink)
-                }
+            Stage(m, now, ink, Modifier.weight(1f).fillMaxWidth())
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 12.dp)) {
+                AnimatedVisibility(!m.queue) { Column { About(m, shelf, now, e, song, ink, flat = false) } }
+                Controls(m, now, ink, flat = false)
             }
         }
     }
+}
+
+/** When the sleep timer will stop the music. */
+@Composable
+private fun StopsIn(m: Model, ink: Color, modifier: Modifier) {
+    val stop by sleepText(m)
+    Text(
+        stop?.let { "Stops $it" }.orEmpty(), modifier.then(if (stop != null) Modifier.clickable { m.sheet = Sheet.SleepTimer } else Modifier).padding(vertical = 12.dp),
+        ink, style = T.small, textAlign = TextAlign.Center, maxLines = 1,
+    )
+}
+
+@Composable
+private fun More(m: Model, song: Song?, ink: Color) {
+    if (song != null) Tap(R.drawable.i_more, "More about this song", tint = ink) { m.sheet = Sheet.OfSong(song) } else Spacer(Modifier.size(48.dp))
 }
 
 /** The cover, or the queue in its place. */
@@ -235,14 +246,14 @@ private fun Sleeves(m: Model, now: Now) {
 }
 
 @Composable
-private fun About(m: Model, shelf: Shelf, now: Now, e: Entry, song: Song?, ink: Color) {
+private fun About(m: Model, shelf: Shelf, now: Now, e: Entry, song: Song?, ink: Color, flat: Boolean) {
     val app = m.app
     val position = rememberPosition(m.remote, now)
     val wave by produceState<FloatArray?>(null, e.id) {
         value = null
         value = app.waves.of(e.id, e.duration)
     }
-    FitTitle(e.title, ink)
+    FitTitle(e.title, ink, if (flat) 1 else 2)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             e.artist.ifEmpty { "Unknown artist" },
@@ -251,21 +262,25 @@ private fun About(m: Model, shelf: Shelf, now: Now, e: Entry, song: Song?, ink: 
         )
         if (song != null) {
             val loved = song.id in shelf.favorites
-            Tap(if (loved) R.drawable.i_heart_full else R.drawable.i_heart, if (loved) "Remove from favorites" else "Add to favorites", Modifier.offset { IntOffset(11.dp.roundToPx(), 0) }, 27.dp, ink) { m.toggleFavorite(song) }
+            Tap(
+                if (loved) R.drawable.i_heart_full else R.drawable.i_heart, if (loved) "Remove from favorites" else "Add to favorites",
+                if (flat) Modifier else Modifier.offset { IntOffset(11.dp.roundToPx(), 0) }, 27.dp, ink,
+            ) { m.toggleFavorite(song) }
+            if (flat) More(m, song, ink)
         }
     }
-    WaveBar(wave, position, now.length, ink, { m.remote.seek(it) }, Modifier.padding(top = 8.dp, bottom = 14.dp))
+    WaveBar(wave, position, now.length, ink, { m.remote.seek(it) }, if (flat) 44.dp else 62.dp, if (flat) Modifier.padding(bottom = 8.dp) else Modifier.padding(top = 8.dp, bottom = 14.dp))
 }
 
 @Composable
-private fun Controls(m: Model, now: Now, ink: Color) {
+private fun Controls(m: Model, now: Now, ink: Color, flat: Boolean) {
     val soft = ink.copy(alpha = .13f)
-    Row(Modifier.fillMaxWidth().height(74.dp), Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(if (flat) 56.dp else 74.dp), Arrangement.spacedBy(4.dp)) {
         DeckKey(R.drawable.i_prev, "Previous song", soft, ink, 34.dp, Modifier.weight(1f)) { m.remote.previous() }
         DeckKey(if (now.playing) R.drawable.i_pause else R.drawable.i_play, if (now.playing) "Pause" else "Play", ink, C.field, 42.dp, Modifier.weight(1.7f)) { m.remote.toggle() }
         DeckKey(R.drawable.i_next, "Next song", soft, ink, 34.dp, Modifier.weight(1f)) { m.remote.next() }
     }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = if (flat) 4.dp else 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Mode(R.drawable.i_shuffle, "Shuffle", if (now.shuffle) "On" else "Off", now.shuffle, ink) { m.remote.toggleShuffle() }
         val once = now.repeat == Player.REPEAT_MODE_ONE
         Mode(
@@ -317,22 +332,24 @@ private fun Mode(@DrawableRes icon: Int, says: String, state: String, on: Boolea
 // ---- the title fills its line: short ones get wide letters, long ones narrow letters
 
 @Composable
-private fun FitTitle(text: String, ink: Color) {
+private fun FitTitle(text: String, ink: Color, lines: Int) {
     val measurer = rememberTextMeasurer(16)
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth().height(with(density) { 74.sp.toDp() }), Alignment.BottomStart) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(with(density) { (if (lines == 1) 52.sp else 74.sp).toDp() }), Alignment.BottomStart) {
         val width = constraints.maxWidth
-        val style = remember(text, width, density) { fit(measurer, text, width) }
-        Text(text, color = ink, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val style = remember(text, width, density, lines) { fit(measurer, text, width, lines) }
+        Text(text, color = ink, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
-private fun fit(measurer: TextMeasurer, text: String, width: Int): TextStyle {
+private fun fit(measurer: TextMeasurer, text: String, width: Int, lines: Int): TextStyle {
     fun style(font: FontFamily, size: Float) = TextStyle(fontFamily = font, fontWeight = FontWeight(760), fontSize = size.sp, lineHeight = (size * 1.06f).sp, letterSpacing = (-.3).sp)
+    val start = if (lines == 1) 32f else 36f
     for (font in TitleWidths) {
-        val w = measurer.measure(text, style(font, 36f), softWrap = false, maxLines = 1).size.width
-        if (w <= width) return style(font, (35.5f * width / max(1, w)).coerceAtMost(56f))
+        val w = measurer.measure(text, style(font, start), softWrap = false, maxLines = 1).size.width
+        if (w <= width) return style(font, ((start - .5f) * width / max(1, w)).coerceAtMost(if (lines == 1) 44f else 56f))
     }
+    if (lines == 1) return style(TitleWidths.last(), 30f)
     for (font in TitleWidths.drop(2)) {
         val r = measurer.measure(text, style(font, 33f), maxLines = 2, constraints = Constraints(maxWidth = width))
         if (!r.hasVisualOverflow) return style(font, 33f)

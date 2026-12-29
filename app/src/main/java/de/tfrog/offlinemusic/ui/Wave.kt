@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,7 +64,7 @@ fun rememberPosition(r: Remote, now: Now): State<Long> {
  * [wave] is null until the song has been read, then the bars grow out of the line.
  */
 @Composable
-fun WaveBar(wave: FloatArray?, position: State<Long>, length: Long, ink: Color, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun WaveBar(wave: FloatArray?, position: State<Long>, length: Long, ink: Color, onSeek: (Long) -> Unit, height: Dp, modifier: Modifier = Modifier) {
     var finger by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(length)
@@ -75,7 +76,7 @@ fun WaveBar(wave: FloatArray?, position: State<Long>, length: Long, ink: Color, 
 
     Column(modifier) {
         Canvas(
-            Modifier.fillMaxWidth().height(62.dp)
+            Modifier.fillMaxWidth().height(height)
                 .semantics {
                     contentDescription = "Place in the song"
                     stateDescription = "${Rules.time(second * 1000)} of ${Rules.time(total)}"

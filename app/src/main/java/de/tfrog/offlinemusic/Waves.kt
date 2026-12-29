@@ -84,27 +84,40 @@ class Waves(private val ctx: Context) {
             val count = LongArray(BARS)
             val info = MediaCodec.BufferInfo()
             var float = false
+            var second = 1L             // values per second of sound
             var fed = false
+            var given = 0L              // sound given to the decoder so far, in µs
+            var got = 0L                // values that came back
+            val pieces = ArrayDeque<Pair<Long, Int>>()      // up to where the given sound belongs to which bar
             while (alive()) {
                 while (!fed) {
+                    // Short pieces are enough for a picture, and three times as fast as the whole song.
+                    while (ex.sampleTime in 0 until end && ex.sampleTime % PERIOD >= LISTEN) if (!ex.advance()) break
                     val i = codec.dequeueInputBuffer(0)
                     if (i < 0) break
-                    val n = if (ex.sampleTime >= end) -1 else ex.readSampleData(codec.getInputBuffer(i)!!, 0)
+                    val at = ex.sampleTime
+                    val n = if (at < 0 || at >= end) -1 else ex.readSampleData(codec.getInputBuffer(i)!!, 0)
                     if (n < 0) {
                         codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         fed = true
                     } else {
-                        codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
+                        codec.queueInputBuffer(i, 0, n, at, 0)
                         ex.advance()
+                        given += (ex.sampleTime - at).takeIf { it in 1..200_000 } ?: 26_000
+                        pieces += given to (at * BARS / total).toInt().coerceIn(0, BARS - 1)
                     }
                 }
                 val o = codec.dequeueOutputBuffer(info, 10_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     val f = codec.outputFormat
                     float = f.containsKey(MediaFormat.KEY_PCM_ENCODING) && f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    second = f.getInteger(MediaFormat.KEY_SAMPLE_RATE).toLong() * f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 } else if (o >= 0) {
                     if (info.size > 0) {
-                        val bar = (info.presentationTimeUs * BARS / total).toInt().coerceIn(0, BARS - 1)
+                        // The decoder doesn't know about the gaps, so the bar comes from what was given to it.
+                        while (pieces.size > 1 && pieces.first().first <= got * 1_000_000 / second) pieces.removeFirst()
+                        val bar = pieces.first().second
+                        got += info.size / if (float) 4 else 2
                         val b = codec.getOutputBuffer(o)!!
                         b.position(info.offset)
                         b.limit(info.offset + info.size)
@@ -148,6 +161,8 @@ class Waves(private val ctx: Context) {
     companion object {
         const val BARS = 180
         private const val PARTS = 4
+        private const val PERIOD = 312_000L
+        private const val LISTEN = 104_000L
         private const val LONGEST = 20 * 60_000L
 
         /** Loudness per bar, stretched so that quiet and loud parts can be told apart. */
